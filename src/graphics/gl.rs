@@ -31,6 +31,7 @@ struct Buffer {
     // used only as a type argument for glDrawElements and can be
     // 1, 2 or 4
     index_type: Option<u32>,
+    usage: GLenum,
 }
 
 #[derive(Debug)]
@@ -1802,6 +1803,7 @@ impl RenderingBackend for GlContext {
             buffer_type: type_,
             size,
             index_type,
+            usage: gl_usage,
         };
 
         BufferId(self.buffers.add(buffer))
@@ -1828,7 +1830,15 @@ impl RenderingBackend for GlContext {
         self.cache.store_buffer_binding(gl_target);
         self.cache
             .bind_buffer(gl_target, buffer.gl_buf, buffer.index_type);
-        unsafe { glBufferSubData(gl_target, 0, size as _, data.ptr as _) };
+        unsafe {
+            // A stream buffer is usually rewritten while the GPU may still
+            // read last frame's contents: hand the old storage back to the
+            // driver first, so the write does not wait for those draws.
+            if buffer.usage == GL_STREAM_DRAW {
+                glBufferData(gl_target, buffer.size as _, std::ptr::null(), buffer.usage);
+            }
+            glBufferSubData(gl_target, 0, size as _, data.ptr as _)
+        };
         self.cache.restore_buffer_binding(gl_target);
     }
 
