@@ -39,6 +39,18 @@ pub enum HapticFeedback {
     Error,
 }
 
+/// Which way the screen may turn, for [`window::set_orientation`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ScreenOrientation {
+    /// Follow the device and the system's rotation setting.
+    #[default]
+    Any,
+    /// Either landscape side, following the sensor.
+    Landscape,
+    /// Either portrait side, following the sensor.
+    Portrait,
+}
+
 pub use graphics::*;
 
 mod default_icon;
@@ -492,6 +504,15 @@ pub mod window {
     pub fn haptic_feedback(kind: crate::HapticFeedback) {
         let d = native_display().lock().unwrap();
         send_request(&d, native::Request::HapticFeedback(kind));
+    }
+
+    /// Keep the screen in `orientation`: on Android this is the activity's
+    /// requested orientation (`setRequestedOrientation`), applied at once.
+    /// Other platforms ignore it; there, set the orientation in the app's
+    /// bundle (iOS `UISupportedInterfaceOrientations`).
+    pub fn set_orientation(orientation: crate::ScreenOrientation) {
+        let d = native_display().lock().unwrap();
+        send_request(&d, native::Request::SetOrientation(orientation));
     }
 
     /// Whether the platform keeps its own copy of the text and reports whole

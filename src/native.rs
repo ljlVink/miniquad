@@ -85,6 +85,7 @@ pub(crate) enum Request {
     ShowTextMenu { x: f32, y: f32, w: f32, h: f32 },
     HideTextMenu,
     HapticFeedback(crate::HapticFeedback),
+    SetOrientation(crate::ScreenOrientation),
 }
 
 pub trait Clipboard: Send + Sync {

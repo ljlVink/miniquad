@@ -712,6 +712,22 @@ public class MainActivity extends Activity {
         QuadNative.surfaceOnKeyUp(KeyEvent.KEYCODE_BACK);
     }
 
+    // Orientations follow miniquad's ScreenOrientation order.
+    public void setOrientation(final int orientation) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                int requested;
+                switch (orientation) {
+                    case 1: requested = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; break;
+                    case 2: requested = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; break;
+                    default: requested = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; break;
+                }
+                setRequestedOrientation(requested);
+            }
+        });
+    }
+
     // Haptic kinds follow miniquad's HapticFeedback order.
     public void hapticFeedback(final int kind) {
         runOnUiThread(new Runnable() {

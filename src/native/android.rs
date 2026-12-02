@@ -398,6 +398,10 @@ impl MainThreadState {
                 let env = attach_jni_env();
                 ndk_utils::call_void_method!(env, ACTIVITY, "hapticFeedback", "(I)V", kind as i32);
             },
+            SetOrientation(orientation) => unsafe {
+                let env = attach_jni_env();
+                ndk_utils::call_void_method!(env, ACTIVITY, "setOrientation", "(I)V", orientation as i32);
+            },
             _ => {}
         }
     }

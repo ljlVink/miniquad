@@ -809,6 +809,8 @@ impl X11Display {
                 SetTextInputState(_) => {}
                 // Desktop platforms have no haptics.
                 HapticFeedback(_) => {}
+                // Desktop windows do not rotate.
+                SetOrientation(_) => {}
                 // Desktop text fields use their own context menus.
                 ShowTextMenu { .. } | HideTextMenu => {}
             }
