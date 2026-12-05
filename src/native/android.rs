@@ -99,10 +99,14 @@ thread_local! {
     static MESSAGES_TX: RefCell<Option<mpsc::Sender<Message>>> = const { RefCell::new(None) };
 }
 
+/// Sends `message` to the render thread. Once that thread has ended (the
+/// app panicked, or quit while the activity still delivers input), the
+/// message is dropped: panicking here would take the UI thread down too.
 fn send_message(message: Message) {
     MESSAGES_TX.with(|tx| {
-        let mut tx = tx.borrow_mut();
-        tx.as_mut().unwrap().send(message).unwrap();
+        if let Some(tx) = tx.borrow_mut().as_mut() {
+            let _ = tx.send(message);
+        }
     })
 }
 
@@ -568,7 +572,9 @@ where
         }
 
         let clipboard = Box::new(AndroidClipboard::new());
-        let tx_fn = Box::new(move |req| tx.send(Message::Request(req)).unwrap());
+        let tx_fn = Box::new(move |req| {
+            let _ = tx.send(Message::Request(req));
+        });
         // With high_dpi, one logical pixel is one density-independent pixel
         // (DisplayMetrics.density physical pixels), as in native Android UI.
         let dpi_scale = if conf.high_dpi {
