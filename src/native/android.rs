@@ -572,8 +572,16 @@ where
         }
 
         let clipboard = Box::new(AndroidClipboard::new());
-        let tx_fn = Box::new(move |req| {
-            let _ = tx.send(Message::Request(req));
+        let tx_fn = Box::new(move |req| match req {
+            // Turn at once rather than after the frame that asked: the
+            // frame may be a long one (building a whole screen).
+            crate::native::Request::SetOrientation(orientation) => {
+                let env = attach_jni_env();
+                ndk_utils::call_void_method!(env, ACTIVITY, "setOrientation", "(I)V", orientation as i32);
+            }
+            req => {
+                let _ = tx.send(Message::Request(req));
+            }
         });
         // With high_dpi, one logical pixel is one density-independent pixel
         // (DisplayMetrics.density physical pixels), as in native Android UI.
