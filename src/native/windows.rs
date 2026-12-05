@@ -31,6 +31,7 @@ const GCS_RESULTSTR: DWORD = 0x0800;
 
 // IME message constants
 const WM_IME_SETCONTEXT: UINT = 0x0281;
+const VK_PROCESSKEY: WPARAM = 0xE5;
 const WM_IME_NOTIFY: UINT = 0x0282;
 const WM_IME_CHAR: UINT = 0x0286;
 const WM_IME_STARTCOMPOSITION: UINT = 0x010D;
@@ -802,6 +803,12 @@ unsafe extern "system" fn win32_wndproc(
             event_handler.on_ime_commit(None);
             
             // Pass input language change messages to default handler
+            return DefWindowProcW(hwnd, umsg, wparam, lparam);
+        }
+        // A key the IME takes (Backspace or Enter while composing, say)
+        // arrives as VK_PROCESSKEY; it edits the composition, not the
+        // application's text.
+        WM_KEYDOWN | WM_SYSKEYDOWN if wparam == VK_PROCESSKEY => {
             return DefWindowProcW(hwnd, umsg, wparam, lparam);
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
