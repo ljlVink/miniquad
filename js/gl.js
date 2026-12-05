@@ -1702,6 +1702,41 @@ var importObject = {
                 html_input_syncing = false;
             }
         },
+        sapp_open_file_picker: function (accept_ptr, accept_len, multiple) {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = UTF8ToString(accept_ptr, accept_len);
+            input.multiple = multiple;
+            input.style.display = "none";
+            document.body.appendChild(input);
+            let done = false;
+            const finish = async function (files) {
+                if (done) return;
+                done = true;
+                input.remove();
+                wasm_exports.on_files_picked_start();
+                for (const file of files) {
+                    await send_file(file, wasm_exports.on_file_picked);
+                }
+                wasm_exports.on_files_picked_finish();
+            };
+            input.addEventListener("change", function () {
+                finish(Array.from(input.files));
+            });
+            input.addEventListener("cancel", function () {
+                finish([]);
+            });
+            if (!("oncancel" in input)) {
+                // No cancel event: the page gets focus back without a
+                // change when the picker is dismissed.
+                window.addEventListener("focus", function () {
+                    setTimeout(function () {
+                        if (input.files.length == 0) finish([]);
+                    }, 1000);
+                }, { once: true });
+            }
+            input.click();
+        },
         sapp_vibrate: function (milliseconds) {
             if (navigator.vibrate) {
                 try { navigator.vibrate(milliseconds); } catch (e) {}

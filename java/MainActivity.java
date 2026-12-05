@@ -30,6 +30,19 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ActivityNotFoundException;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.webkit.MimeTypeMap;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -789,7 +802,161 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PICK_FILES_REQUEST) {
+            filesPicked(resultCode == RESULT_OK ? data : null);
+            return;
+        }
         //% MAIN_ACTIVITY_ON_ACTIVITY_RESULT
+    }
+
+    // File picker. Picked files are copied into the cache, since a picked
+    // document is only readable while its grant lasts, and handed to Rust
+    // as paths.
+    private static final int PICK_FILES_REQUEST = 0x6d71;
+
+    // mimeTypes: comma-separated (image/*, video/*, */*); extensions:
+    // comma-separated, mapped to MIME types where Android knows them;
+    // media: open the photo picker where there is one.
+    public void openFilePicker(final String mimeTypes, final String extensions, final boolean media, final boolean multiple) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                LinkedHashSet<String> types = new LinkedHashSet<String>();
+                boolean unknownExtension = false;
+                if (!extensions.isEmpty()) {
+                    for (String extension : extensions.split(",")) {
+                        String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+                        if (type == null) {
+                            unknownExtension = true;
+                        } else {
+                            types.add(type);
+                        }
+                    }
+                }
+                if (types.isEmpty() || unknownExtension) {
+                    types.clear();
+                    for (String type : mimeTypes.split(",")) {
+                        types.add(type);
+                    }
+                }
+                Intent intent;
+                if (media && Build.VERSION.SDK_INT >= 33) {
+                    intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                    // Images or videos alone; both when no type is set.
+                    if (types.size() == 1 && !types.contains("*/*")) {
+                        intent.setType(types.iterator().next());
+                    }
+                    if (multiple) {
+                        intent.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit());
+                    }
+                } else {
+                    intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    if (types.size() == 1) {
+                        intent.setType(types.iterator().next());
+                    } else {
+                        intent.setType("*/*");
+                        intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+                    }
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+                }
+                try {
+                    startActivityForResult(intent, PICK_FILES_REQUEST);
+                } catch (ActivityNotFoundException e) {
+                    QuadNative.filesPicked(new String[0], new String[0]);
+                }
+            }
+        });
+    }
+
+    private void filesPicked(Intent data) {
+        final ArrayList<Uri> uris = new ArrayList<Uri>();
+        if (data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    uris.add(clip.getItemAt(i).getUri());
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+        }
+        // Copying a video can take a while: off the UI thread.
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File folder = new File(getCacheDir(), "picked-files");
+                deleteContents(folder);
+                ArrayList<String> paths = new ArrayList<String>();
+                ArrayList<String> names = new ArrayList<String>();
+                for (int i = 0; i < uris.size(); i++) {
+                    String name = displayName(uris.get(i));
+                    // One folder per file keeps same-named files apart.
+                    File file = new File(new File(folder, Integer.toString(i)), safeFileName(name));
+                    if (copy(uris.get(i), file)) {
+                        paths.add(file.getAbsolutePath());
+                        names.add(name);
+                    }
+                }
+                final String[] pathArray = paths.toArray(new String[0]);
+                final String[] nameArray = names.toArray(new String[0]);
+                // Native callbacks reach Rust from the UI thread only.
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        QuadNative.filesPicked(pathArray, nameArray);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String displayName(Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null);
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getString(0);
+            }
+        } catch (Exception e) {
+            Log.w("SAPP", "No name for a picked file: " + e);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "file";
+    }
+
+    private static String safeFileName(String name) {
+        String safe = name.replace('/', '_').replace('\\', '_');
+        return safe.isEmpty() || safe.equals(".") || safe.equals("..") ? "file" : safe;
+    }
+
+    private boolean copy(Uri uri, File file) {
+        file.getParentFile().mkdirs();
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(file)) {
+            if (in == null) return false;
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return true;
+        } catch (Exception e) {
+            Log.w("SAPP", "Could not copy a picked file: " + e);
+            file.delete();
+            return false;
+        }
+    }
+
+    private static void deleteContents(File folder) {
+        File[] children = folder.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) deleteContents(child);
+            child.delete();
+        }
     }
 
     public void setFullScreen(final boolean fullscreen) {

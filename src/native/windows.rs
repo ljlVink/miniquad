@@ -152,6 +152,7 @@ unsafe extern "system" {
 }
 
 mod clipboard;
+mod file_picker;
 mod keycodes;
 mod libopengl32;
 mod wgl;
@@ -1267,6 +1268,15 @@ impl WindowsDisplay {
             SetOrientation(_) => {}
             // Desktop text fields use their own context menus.
             ShowTextMenu { .. } | HideTextMenu => {}
+            OpenFilePicker(picker) => {
+                // Modal: the dialog runs its own message loop until it closes.
+                let files = unsafe { file_picker::pick(self.wnd, &picker) };
+                crate::native::finish_picking(files);
+                if let Some(event_handler) = self.event_handler.as_mut() {
+                    crate::native::announce_picked_files(&mut **event_handler);
+                }
+                self.update_requested = true;
+            }
         }
     }
 }

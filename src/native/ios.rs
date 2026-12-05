@@ -23,6 +23,8 @@ use {
     },
 };
 
+mod file_picker;
+
 struct MainThreadState {
     quit: bool,
     paused: bool,
@@ -410,6 +412,7 @@ impl IosDisplay {
                     }
                 }
             },
+            OpenFilePicker(picker) => unsafe { file_picker::open(self.view_ctrl, &picker) },
             _ => {}
         }
     }
@@ -634,6 +637,13 @@ pub fn define_glk_or_mtk_view_dlg(superclass: &Class) -> *const Class {
         }
         while let Ok(request) = payload.requests_rx.try_recv() {
             payload.process_request(request);
+        }
+        // Pickers hand their files over from UIKit callbacks and background
+        // queues; announce them here, on the main thread.
+        if let Some(event_handler) = payload.event_handler.as_deref_mut()
+            && crate::native::announce_picked_files(event_handler)
+        {
+            payload.state.lock().unwrap().update_requested = true;
         }
 
         let paused = payload.state.lock().unwrap().paused;

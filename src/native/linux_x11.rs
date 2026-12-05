@@ -807,6 +807,7 @@ impl X11Display {
                 SetOrientation(_) => {}
                 // Desktop text fields use their own context menus.
                 ShowTextMenu { .. } | HideTextMenu => {}
+                OpenFilePicker(picker) => crate::native::linux_file_picker::open(picker),
             }
         }
     }
@@ -879,7 +880,10 @@ where
         glx.make_current(display.display, glx_window, glx_context);
 
         let mut count = (display.libx11.XPending)(display.display);
-        let block_on_wait = conf.platform.blocking_event_loop && !display.update_requested;
+        // While a picker is open, poll: it hands its files over from a
+        // thread of its own.
+        let picking = crate::native::picker_open();
+        let block_on_wait = conf.platform.blocking_event_loop && !display.update_requested && !picking;
         if block_on_wait {
             // if there are multiple events pending, it is still desired to process
             // them all in one frame.
@@ -892,6 +896,12 @@ where
             let mut xevent = _XEvent { type_0: 0 };
             (display.libx11.XNextEvent)(display.display, &mut xevent);
             display.process_event(&mut xevent, &mut *event_handler);
+        }
+
+        if crate::native::announce_picked_files(&mut *event_handler) {
+            display.update_requested = true;
+        } else if picking && count == 0 && conf.platform.blocking_event_loop && !display.update_requested {
+            std::thread::sleep(std::time::Duration::from_millis(16));
         }
 
         if !conf.platform.blocking_event_loop || display.update_requested {
@@ -994,7 +1004,10 @@ where
         }
 
         let mut count = (display.libx11.XPending)(display.display);
-        let block_on_wait = conf.platform.blocking_event_loop && !display.update_requested;
+        // While a picker is open, poll: it hands its files over from a
+        // thread of its own.
+        let picking = crate::native::picker_open();
+        let block_on_wait = conf.platform.blocking_event_loop && !display.update_requested && !picking;
         if block_on_wait {
             // same thing as in glx loop, explained there
             count += 1;
@@ -1003,6 +1016,12 @@ where
             let mut xevent = _XEvent { type_0: 0 };
             (display.libx11.XNextEvent)(display.display, &mut xevent);
             display.process_event(&mut xevent, &mut *event_handler);
+        }
+
+        if crate::native::announce_picked_files(&mut *event_handler) {
+            display.update_requested = true;
+        } else if picking && count == 0 && conf.platform.blocking_event_loop && !display.update_requested {
+            std::thread::sleep(std::time::Duration::from_millis(16));
         }
 
         if !conf.platform.blocking_event_loop || display.update_requested {

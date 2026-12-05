@@ -1656,6 +1656,9 @@ where
                                 text_input_sync(&mut display);
                             }
                         }
+                    Request::OpenFilePicker(picker) => {
+                        crate::native::linux_file_picker::open(picker)
+                    }
                     // TODO: implement the other events
                     _ => (),
                 }
@@ -1663,8 +1666,16 @@ where
 
             // If `blocking_event_loop` is set but an update is requested, we should still poll the
             // new events but continue without blocking
-            let blocking = conf.platform.blocking_event_loop && !display.update_requested;
+            // While a picker is open, poll: it hands its files over from a
+            // thread of its own.
+            let picking = crate::native::picker_open();
+            let blocking = conf.platform.blocking_event_loop && !display.update_requested && !picking;
             display.poll_new_event(blocking);
+            if crate::native::announce_picked_files(&mut *event_handler) {
+                display.update_requested = true;
+            } else if picking && conf.platform.blocking_event_loop && !display.update_requested {
+                std::thread::sleep(Duration::from_millis(16));
+            }
 
             for event in display.events.drain(..) {
                 match event {

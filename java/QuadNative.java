@@ -27,4 +27,8 @@ public class QuadNative {
     public native static void surfaceOnImeAction(int actionCode, long session);
     // Soft keyboard frame in surface pixels; empty when hidden.
     public native static void surfaceOnKeyboard(boolean visible, int x, int y, int width, int height);
+
+    // belongs to MainActivity class: the file picker closed. Paths of the
+    // copies in the cache, and the names the person saw.
+    public native static void filesPicked(String[] paths, String[] names);
 }

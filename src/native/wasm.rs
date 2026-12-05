@@ -158,6 +158,7 @@ unsafe extern "C" {
     );
     pub fn sapp_set_text_input_rect(x: f32, y: f32, w: f32, h: f32);
     pub fn sapp_vibrate(milliseconds: u32);
+    pub fn sapp_open_file_picker(accept: *const u8, accept_len: usize, multiple: bool);
 }
 
 unsafe fn show_mouse(shown: bool) { unsafe {
@@ -277,6 +278,10 @@ pub extern "C" fn frame() {
                 },
                 Request::SetTextInputRect { x, y, w, h } => unsafe {
                     sapp_set_text_input_rect(x, y, w, h);
+                },
+                Request::OpenFilePicker(picker) => unsafe {
+                    let accept = picker.accept();
+                    sapp_open_file_picker(accept.as_ptr(), accept.len(), picker.multiple);
                 },
                 Request::HapticFeedback(kind) => unsafe {
                     use crate::HapticFeedback as H;
@@ -505,4 +510,35 @@ pub extern "C" fn on_file_dropped(
 
     d.dropped_files.paths.push(path);
     d.dropped_files.bytes.push(bytes);
+}
+
+thread_local! {
+    /// Files of the picker that is handing them over.
+    static PICKING: RefCell<Vec<crate::file_picker::PickedFile>> = const { RefCell::new(Vec::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn on_files_picked_start() {
+    PICKING.with_borrow_mut(Vec::clear);
+}
+
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[unsafe(no_mangle)]
+pub extern "C" fn on_file_picked(name: *mut u8, name_len: usize, bytes: *mut u8, bytes_len: usize) {
+    let name = String::from_utf8_lossy(&unsafe { Vec::from_raw_parts(name, name_len, name_len) }).into_owned();
+    let bytes = unsafe { Vec::from_raw_parts(bytes, bytes_len, bytes_len) };
+    PICKING.with_borrow_mut(|files| {
+        files.push(crate::file_picker::PickedFile {
+            name,
+            path: None,
+            bytes: Some(bytes),
+        })
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn on_files_picked_finish() {
+    crate::native::finish_picking(PICKING.with_borrow_mut(std::mem::take));
+    tl_event_handler(|event_handler| crate::native::announce_picked_files(event_handler));
+    unsafe { sapp_schedule_update() };
 }

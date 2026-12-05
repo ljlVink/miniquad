@@ -9,6 +9,8 @@
 
 pub mod conf;
 mod event;
+mod file_picker;
+pub use file_picker::{FileKind, FilePicker};
 pub mod fs;
 pub mod graphics;
 pub mod native;
@@ -414,6 +416,52 @@ pub mod window {
         d.dropped_files.position
     }
 
+    /// Open the system's file picker. Returns false, opening nothing, while
+    /// another is open or where there is none. When it closes,
+    /// [`crate::EventHandler::files_picked_event`] runs; see
+    /// [`crate::FilePicker`].
+    ///
+    /// On the web, browsers open a picker only shortly after a press or a
+    /// key: open it in answer to one.
+    pub fn open_file_picker(picker: crate::FilePicker) -> bool {
+        let mut d = native_display().lock().unwrap();
+        if d.picker != native::PickerState::Closed || !crate::file_picker::SUPPORTED {
+            return false;
+        }
+        d.picker = native::PickerState::Open;
+        send_request(&d, native::Request::OpenFilePicker(picker));
+        true
+    }
+    /// Whether this platform has a file picker; when it has none,
+    /// [`open_file_picker`] opens nothing.
+    pub fn has_file_picker() -> bool {
+        crate::file_picker::SUPPORTED
+    }
+    /// How many files the last picker returned.
+    pub fn picked_file_count() -> usize {
+        let d = native_display().lock().unwrap();
+        d.picked_files.len()
+    }
+    /// A picked file's name, as the person saw it.
+    pub fn picked_file_name(index: usize) -> Option<String> {
+        let d = native_display().lock().unwrap();
+        d.picked_files.get(index).map(|file| file.name.clone())
+    }
+    /// Where a picked file is on disk; `None` on the web.
+    pub fn picked_file_path(index: usize) -> Option<std::path::PathBuf> {
+        let d = native_display().lock().unwrap();
+        d.picked_files.get(index).and_then(|file| file.path.clone())
+    }
+    /// A picked file's contents: handed over on the web, read from disk
+    /// elsewhere. `None` when it cannot be read.
+    pub fn picked_file_bytes(index: usize) -> Option<Vec<u8>> {
+        let (bytes, path) = {
+            let d = native_display().lock().unwrap();
+            let file = d.picked_files.get(index)?;
+            (file.bytes.clone(), file.path.clone())
+        };
+        bytes.or_else(|| std::fs::read(path?).ok())
+    }
 
     fn send_request(d: &native::NativeDisplayData, request: native::Request) {
         #[cfg(target_os = "android")]

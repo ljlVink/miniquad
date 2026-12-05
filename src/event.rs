@@ -240,6 +240,11 @@ pub trait EventHandler {
     /// can be requested with `ctx.dropped_file_bytes()`.
     fn files_dropped_event(&mut self) {}
 
+    /// A file picker opened with [`crate::window::open_file_picker`] has
+    /// closed: read what was picked with [`crate::window::picked_file_count`]
+    /// and the functions beside it (none when it was dismissed).
+    fn files_picked_event(&mut self) {}
+
     /// Composition (preedit) text from a desktop input method and the caret
     /// inside it, in UTF-16 code units. Empty text ends the composition.
     /// See [`crate::text_input`].

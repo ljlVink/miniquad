@@ -91,6 +91,8 @@ enum Message {
         w: i32,
         h: i32,
     },
+    /// A file picker closed; its files are with `finish_picking`.
+    FilesPicked,
     Request(crate::native::Request),
 }
 unsafe impl Send for Message {}
@@ -310,6 +312,11 @@ impl MainThreadState {
                 self.quit = true;
                 self.event_handler.quit_requested_event()
             }
+            Message::FilesPicked => {
+                if crate::native::announce_picked_files(&mut *self.event_handler) {
+                    self.update_requested = true;
+                }
+            }
             Message::Request(req) => self.process_request(req),
         }
     }
@@ -405,6 +412,23 @@ impl MainThreadState {
             SetOrientation(orientation) => unsafe {
                 let env = attach_jni_env();
                 ndk_utils::call_void_method!(env, ACTIVITY, "setOrientation", "(I)V", orientation as i32);
+            },
+            OpenFilePicker(picker) => unsafe {
+                let env = attach_jni_env();
+                let mime_types = new_jstring(env, &picker.kind.mime_types().join(","));
+                let extensions = new_jstring(env, &picker.extensions.join(","));
+                ndk_utils::call_void_method!(
+                    env,
+                    ACTIVITY,
+                    "openFilePicker",
+                    "(Ljava/lang/String;Ljava/lang/String;ZZ)V",
+                    mime_types,
+                    extensions,
+                    picker.kind.is_media() as i32,
+                    picker.multiple as i32
+                );
+                (**env).DeleteLocalRef.unwrap()(env, mime_types);
+                (**env).DeleteLocalRef.unwrap()(env, extensions);
             },
             _ => {}
         }
@@ -928,6 +952,37 @@ pub unsafe extern "C" fn Java_quad_1native_QuadNative_surfaceOnImeAction(
         session: session as u64,
     });
 }
+
+/// The file picker closed: `paths` are copies in the app's cache, `names`
+/// what the person saw.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_quad_1native_QuadNative_filesPicked(
+    env: *mut ndk_sys::JNIEnv,
+    _: ndk_sys::jclass,
+    paths: ndk_sys::jobjectArray,
+    names: ndk_sys::jobjectArray,
+) { unsafe {
+    let element = |array: ndk_sys::jobjectArray, index: ndk_sys::jsize| {
+        let text = (**env).GetObjectArrayElement.unwrap()(env, array, index);
+        let string = jstring_to_string(env, text as ndk_sys::jstring);
+        (**env).DeleteLocalRef.unwrap()(env, text);
+        string
+    };
+    let count = (**env).GetArrayLength.unwrap()(env, paths);
+    let files = (0..count)
+        .filter_map(|index| {
+            let path = std::path::PathBuf::from(element(paths, index)?);
+            let name = element(names, index).unwrap_or_default();
+            Some(crate::file_picker::PickedFile {
+                name,
+                path: Some(path),
+                bytes: None,
+            })
+        })
+        .collect();
+    crate::native::finish_picking(files);
+    send_message(Message::FilesPicked);
+}}
 
 unsafe fn jstring_to_string(env: *mut ndk_sys::JNIEnv, jstr: ndk_sys::jstring) -> Option<String> { unsafe {
     if jstr.is_null() {

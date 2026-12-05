@@ -25,6 +25,11 @@ pub(crate) struct NativeDisplayData {
     pub native_requests: mpsc::Sender<Request>,
     pub clipboard: Box<dyn Clipboard>,
     pub dropped_files: DroppedFiles,
+    /// What the last file picker returned.
+    pub picked_files: Vec<crate::file_picker::PickedFile>,
+    /// Whether a file picker is open, or closed with files not yet
+    /// announced.
+    pub picker: PickerState,
     pub blocking_event_loop: bool,
 
     #[cfg(target_vendor = "apple")]
@@ -59,6 +64,8 @@ impl NativeDisplayData {
             native_requests,
             clipboard,
             dropped_files: Default::default(),
+            picked_files: Vec::new(),
+            picker: PickerState::Closed,
             blocking_event_loop: false,
             #[cfg(target_vendor = "apple")]
             gfx_api: crate::conf::AppleGfxApi::OpenGl,
@@ -88,10 +95,48 @@ pub(crate) enum Request {
     HideTextMenu,
     HapticFeedback(crate::HapticFeedback),
     SetOrientation(crate::ScreenOrientation),
+    OpenFilePicker(crate::FilePicker),
 }
 
-/// The files a drop names: a `text/uri-list`, one `file://` URI or path
-/// per line.
+/// Where the file picker is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickerState {
+    Closed,
+    Open,
+    /// Closed, with `files_picked_event` still to run.
+    Finished,
+}
+
+/// Hand over what a file picker returned, from any thread. The event loop
+/// then announces it with [`announce_picked_files`].
+pub(crate) fn finish_picking(files: Vec<crate::file_picker::PickedFile>) {
+    let mut d = crate::native_display().lock().unwrap();
+    d.picked_files = files;
+    d.picker = PickerState::Finished;
+}
+
+/// Whether a file picker is open.
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+pub(crate) fn picker_open() -> bool {
+    crate::native_display().lock().unwrap().picker == PickerState::Open
+}
+
+/// Run `files_picked_event` if a picker finished since the last call, and
+/// let another open. Called by the event loop, on its thread.
+pub(crate) fn announce_picked_files(event_handler: &mut dyn crate::EventHandler) -> bool {
+    {
+        let mut d = crate::native_display().lock().unwrap();
+        if d.picker != PickerState::Finished {
+            return false;
+        }
+        d.picker = PickerState::Closed;
+    }
+    event_handler.files_picked_event();
+    true
+}
+
+/// The files a drop or a desktop picker names: a `text/uri-list`, one
+/// `file://` URI or path per line.
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) fn uri_list_paths(text: &str) -> Vec<std::path::PathBuf> {
     fn decode(text: &str) -> String {
@@ -159,6 +204,9 @@ pub mod linux_x11;
 
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub mod linux_wayland;
+
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+mod linux_file_picker;
 
 #[cfg(target_os = "android")]
 pub mod android;

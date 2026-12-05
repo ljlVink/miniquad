@@ -345,7 +345,53 @@ impl MacosDisplay {
             SetOrientation(_) => {}
             // Desktop text fields use their own context menus.
             ShowTextMenu { .. } | HideTextMenu => {}
+            OpenFilePicker(picker) => {
+                // Modal: the panel runs the event loop until it closes.
+                let files = unsafe { pick_files(&picker) };
+                crate::native::finish_picking(files);
+                if let Some(event_handler) = self.context() {
+                    crate::native::announce_picked_files(event_handler);
+                }
+                self.update_requested = true;
+            }
         }
+    }
+}
+
+/// Show an `NSOpenPanel` and wait for it to close. Empty when dismissed.
+unsafe fn pick_files(picker: &crate::FilePicker) -> Vec<crate::file_picker::PickedFile> {
+    unsafe {
+        let panel: ObjcId = msg_send![class!(NSOpenPanel), openPanel];
+        if panel == nil {
+            return Vec::new();
+        }
+        let () = msg_send![panel, setCanChooseFiles: YES];
+        let () = msg_send![panel, setCanChooseDirectories: NO];
+        let () = msg_send![panel, setAllowsMultipleSelection: if picker.multiple { YES } else { NO }];
+        let extensions = picker.offered_extensions();
+        if !extensions.is_empty() {
+            let types: ObjcId = msg_send![class!(NSMutableArray), arrayWithCapacity: extensions.len()];
+            for extension in &extensions {
+                let () = msg_send![types, addObject: str_to_nsstring(extension)];
+            }
+            // Deprecated for content types, still honored, and it needs no
+            // UniformTypeIdentifiers.
+            let () = msg_send![panel, setAllowedFileTypes: types];
+        }
+        // NSModalResponseOK
+        let response: isize = msg_send![panel, runModal];
+        if response != 1 {
+            return Vec::new();
+        }
+        let urls: ObjcId = msg_send![panel, URLs];
+        let count: usize = if urls == nil { 0 } else { msg_send![urls, count] };
+        (0..count)
+            .filter_map(|index| {
+                let url: ObjcId = msg_send![urls, objectAtIndex: index];
+                let path: ObjcId = if url == nil { nil } else { msg_send![url, path] };
+                (path != nil).then(|| crate::file_picker::PickedFile::at(nsstring_to_string(path).into()))
+            })
+            .collect()
     }
 }
 

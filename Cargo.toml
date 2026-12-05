@@ -38,7 +38,14 @@ winapi = { version = "0.3", features = [
     "shellapi",
     "imm",
     "minwindef",
-    "ntdef"
+    "ntdef",
+    "combaseapi",
+    "objbase",
+    "shobjidl",
+    "shobjidl_core",
+    "shtypes",
+    "winerror",
+    "wtypesbase"
 ] }
 
 [target.'cfg(target_os = "android")'.dependencies]
