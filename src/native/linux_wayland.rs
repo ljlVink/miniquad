@@ -1689,12 +1689,12 @@ where
                         event_handler.char_event(chr, keymods, repeat)
                     }
                     WaylandEvent::PointerEnter(InputPosition { x, y, scale }) => {
-                        event_handler.input_event_dpi_scale(scale);
+                        event_handler.input_event_dpi_scale(scale * crate::window::content_scale());
                         event_handler.mouse_enter_event(MouseButton::Unknown, x, y)
                     }
                     WaylandEvent::PointerLeave => event_handler.mouse_leave_event(),
                     WaylandEvent::PointerMotion(InputPosition { x, y, scale }) => {
-                        event_handler.input_event_dpi_scale(scale);
+                        event_handler.input_event_dpi_scale(scale * crate::window::content_scale());
                         event_handler.mouse_motion_event(x, y);
                     }
                     WaylandEvent::RawMotion(dx, dy) => {
@@ -1702,16 +1702,16 @@ where
                     }
                     WaylandEvent::PointerButton(button, state, InputPosition { x, y, scale }) => {
                         if state {
-                            event_handler.input_event_dpi_scale(scale);
+                            event_handler.input_event_dpi_scale(scale * crate::window::content_scale());
                             event_handler.mouse_button_down_event(button, x, y);
                         } else {
-                            event_handler.input_event_dpi_scale(scale);
+                            event_handler.input_event_dpi_scale(scale * crate::window::content_scale());
                             event_handler.mouse_button_up_event(button, x, y);
                         }
                     }
                     WaylandEvent::PointerAxis(x, y) => event_handler.mouse_wheel_event(x, y),
                     WaylandEvent::Touch(phase, id, InputPosition { x, y, scale }, time) => {
-                        event_handler.input_event_dpi_scale(scale);
+                        event_handler.input_event_dpi_scale(scale * crate::window::content_scale());
                         event_handler.touch_event(phase, id, x, y, time)
                     }
                     WaylandEvent::Resize(width, height) => {

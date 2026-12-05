@@ -191,11 +191,29 @@ pub mod window {
         (d.screen_width as f32, d.screen_height as f32)
     }
 
-    /// The dpi scaling factor (window pixels to framebuffer pixels)
+    /// The dpi scaling factor (window pixels to framebuffer pixels), times
+    /// the [`content_scale`].
     /// NOTE: [High DPI Rendering](../conf/index.html#high-dpi-rendering)
     pub fn dpi_scale() -> f32 {
         let d = native_display().lock().unwrap();
-        d.dpi_scale
+        d.dpi_scale * content_scale()
+    }
+
+    static CONTENT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+    /// Zoom the whole interface: [`dpi_scale`] reports the display's scale
+    /// times `scale`, so an application that lays out in window pixels
+    /// (framebuffer pixels over [`dpi_scale`]) draws everything `scale`
+    /// times as large, and sees a window `1 / scale` times as large. The
+    /// framebuffer keeps its size. Takes effect at once; 1 by default.
+    pub fn set_content_scale(scale: f32) {
+        let scale = if scale.is_finite() && scale > 0. { scale } else { 1. };
+        CONTENT_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The zoom set with [`set_content_scale`].
+    pub fn content_scale() -> f32 {
+        f32::from_bits(CONTENT_SCALE.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     /// True when high_dpi was requested and actually running in a high-dpi scenario
