@@ -557,18 +557,12 @@ impl X11Display {
                         self.window,
                         p,
                     );
+                    self.drag_n_drop.finish(&mut self.libx11, self.display, self.window);
                     if let Ok(filenames) = std::str::from_utf8(&bytes) {
-                        let mut d = crate::native_display().try_lock().unwrap();
-                        d.dropped_files = Default::default();
-                        for filename in filenames.lines() {
-                            let path = std::path::PathBuf::from(filename);
-                            if let Ok(bytes) = std::fs::read(&path) {
-                                d.dropped_files.paths.push(path);
-                                d.dropped_files.bytes.push(bytes);
-                            }
-                        }
-                        // drop d since files_dropped_event is likely to need access to it
-                        drop(d);
+                        crate::native::take_dropped_files(
+                            crate::native::uri_list_paths(filenames),
+                            self.drag_n_drop.position,
+                        );
                         event_handler.files_dropped_event();
                     }
                 }

@@ -17,6 +17,8 @@ pub struct X11DnD {
     source: Window,        // source window
     version: libc::c_long, // version of XDnD, should be 5
     format: Atom,          // we want UTF8_STRING for the paths of the dropped files
+    /// Where the pointer is over the window, in pixels.
+    pub position: Option<(f32, f32)>,
 }
 
 impl super::X11Display {
@@ -45,6 +47,7 @@ impl X11DnD {
     ) { unsafe {
         // Store the relevant info
         self.source = data.l[0] as _;
+        self.position = None;
         self.version = data.l[1] >> 24;
 
         // Then we need to determine the format (or type) to get the data
@@ -79,8 +82,16 @@ impl X11DnD {
         libx11: &mut LibX11,
         display: *mut Display,
         window: Window,
-        _data: ClientMessageData,
+        data: ClientMessageData,
     ) { unsafe {
+        // The pointer, in root window coordinates.
+        let (root_x, root_y) = ((data.l[2] >> 16) as i32 & 0xffff, data.l[2] as i32 & 0xffff);
+        let mut attributes = std::mem::zeroed::<XWindowAttributes>();
+        (libx11.XGetWindowAttributes)(display, window, &mut attributes);
+        let (mut x, mut y, mut child) = (0, 0, 0);
+        if (libx11.XTranslateCoordinates)(display, attributes.root, window, root_x, root_y, &mut x, &mut y, &mut child) != 0 {
+            self.position = Some((x as f32, y as f32));
+        }
         if self.version <= 5 {
             // We need to send back a client message of type XdndStatus
             let mut reply = XClientMessageEvent {
@@ -115,6 +126,33 @@ impl X11DnD {
             );
             (libx11.XFlush)(display);
         }
+    }}
+
+    /// Tell the source the drop is done, once its data arrived.
+    pub unsafe fn finish(&mut self, libx11: &mut LibX11, display: *mut Display, window: Window) { unsafe {
+        if self.version < 2 {
+            return;
+        }
+        let mut reply = XClientMessageEvent {
+            type_0: ClientMessage,
+            serial: 0,
+            send_event: true as _,
+            message_type: libx11.extensions.xdnd_finished,
+            window: self.source,
+            display,
+            format: 32,
+            data: ClientMessageData {
+                l: [window as _, 1, libx11.extensions.xdnd_action_copy as _, 0, 0],
+            },
+        };
+        (libx11.XSendEvent)(
+            display,
+            self.source,
+            false as _,
+            NoEventMask,
+            &mut reply as *mut XClientMessageEvent as *mut _,
+        );
+        (libx11.XFlush)(display);
     }}
 
     pub unsafe fn on_drop(

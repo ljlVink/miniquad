@@ -611,6 +611,19 @@ function texture_size(internalFormat, width, height) {
     }
 }
 
+// Hand one file to `sink(name_ptr, name_len, bytes_ptr, bytes_len)`: its
+// UTF-8 name and its contents, in buffers the wasm side takes over.
+async function send_file(file, sink) {
+    const name = new TextEncoder().encode(file.name);
+    const contents = new Uint8Array(await file.arrayBuffer());
+    const name_ptr = wasm_exports.allocate_vec_u8(name.length);
+    new Uint8Array(wasm_memory.buffer, name_ptr, name.length).set(name);
+    // Allocating can grow the memory: view it again afterwards.
+    const bytes_ptr = wasm_exports.allocate_vec_u8(contents.length);
+    new Uint8Array(wasm_memory.buffer, bytes_ptr, contents.length).set(contents);
+    sink(name_ptr, name.length, bytes_ptr, contents.length);
+}
+
 function mouse_relative_position(clientX, clientY) {
     var targetRect = canvas.getBoundingClientRect();
 
@@ -1535,24 +1548,14 @@ var importObject = {
 
             window.ondrop = async function (e) {
                 e.preventDefault();
-
-                wasm_exports.on_files_dropped_start();
-
-                for (let file of e.dataTransfer.files) {
-                    const nameLen = file.name.length;
-                    const nameVec = wasm_exports.allocate_vec_u8(nameLen);
-                    const nameHeap = new Uint8Array(wasm_memory.buffer, nameVec, nameLen);
-                    stringToUTF8(file.name, nameHeap, 0, nameLen);
-
-                    const fileBuf = await file.arrayBuffer();
-                    const fileLen = fileBuf.byteLength;
-                    const fileVec = wasm_exports.allocate_vec_u8(fileLen);
-                    const fileHeap = new Uint8Array(wasm_memory.buffer, fileVec, fileLen);
-                    fileHeap.set(new Uint8Array(fileBuf), 0);
-
-                    wasm_exports.on_file_dropped(nameVec, nameLen, fileVec, fileLen);
+                // Read everything first: the event's file list empties once
+                // it returns.
+                const files = Array.from(e.dataTransfer.files);
+                const at = mouse_relative_position(e.clientX, e.clientY);
+                wasm_exports.on_files_dropped_start(at.x, at.y);
+                for (const file of files) {
+                    await send_file(file, wasm_exports.on_file_dropped);
                 }
-
                 wasm_exports.on_files_dropped_finish();
             };
 

@@ -480,9 +480,10 @@ pub extern "C" fn focus(has_focus: bool) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn on_files_dropped_start() {
+pub extern "C" fn on_files_dropped_start(x: f32, y: f32) {
     let mut d = crate::native_display().lock().unwrap();
     d.dropped_files = Default::default();
+    d.dropped_files.position = Some((x, y));
 }
 
 #[unsafe(no_mangle)]

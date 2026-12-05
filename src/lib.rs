@@ -406,6 +406,14 @@ pub mod window {
         let d = native_display().lock().unwrap();
         d.dropped_files.paths.get(index).cloned()
     }
+    /// Where the last files were dropped, in physical pixels from the
+    /// window's top left, on platforms that say (Windows, X11, macOS, the
+    /// web).
+    pub fn dropped_file_position() -> Option<(f32, f32)> {
+        let d = native_display().lock().unwrap();
+        d.dropped_files.position
+    }
+
 
     fn send_request(d: &native::NativeDisplayData, request: native::Request) {
         #[cfg(target_os = "android")]

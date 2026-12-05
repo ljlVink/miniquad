@@ -14,7 +14,7 @@ use winapi::{
     um::{
         imm::{HIMC, ImmGetContext, ImmReleaseContext},
         libloaderapi::{GetModuleHandleW, GetProcAddress},
-        shellapi::{DragAcceptFiles, DragQueryFileW, HDROP},
+        shellapi::{DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP},
         shellscalingapi::*,
         wingdi::*,
         winuser::*,
@@ -864,8 +864,11 @@ unsafe extern "system" fn win32_wndproc(
             let mut path = core::mem::MaybeUninit::<[u16; MAX_PATH]>::uninit();
             let num_drops = DragQueryFileW(hdrop, u32::MAX, std::ptr::null_mut(), 0);
 
+            let mut point: POINT = std::mem::zeroed();
+            let inside = DragQueryPoint(hdrop, &mut point) != 0;
             let mut d = crate::native_display().lock().unwrap();
             d.dropped_files = Default::default();
+            d.dropped_files.position = inside.then_some((point.x as f32, point.y as f32));
             for i in 0..num_drops {
                 let path_ptr = path.as_mut_ptr() as *mut u16;
                 let path_len = DragQueryFileW(hdrop, i, path_ptr, MAX_PATH as u32) as usize;
@@ -876,10 +879,20 @@ unsafe extern "system" fn win32_wndproc(
                         let path = path.assume_init();
                         PathBuf::from(OsString::from_wide(&path[0..path_len]))
                     };
-                    d.dropped_files.bytes.push(std::fs::read(&path).unwrap());
-                    d.dropped_files.paths.push(path);
+                    // A folder, or a file that cannot be read, is left out.
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        d.dropped_files.bytes.push(bytes);
+                        d.dropped_files.paths.push(path);
+                    }
                 }
             }
+            let any = !d.dropped_files.paths.is_empty();
+            drop(d);
+            DragFinish(hdrop);
+            if any {
+                event_handler.files_dropped_event();
+            }
+            return 0;
         }
         WM_ACTIVATE => {
             if LOWORD(wparam as _) == WA_ACTIVE || LOWORD(wparam as _) == WA_CLICKACTIVE {

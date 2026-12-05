@@ -1004,9 +1004,12 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) { unsafe {
                 return NO;
             }
 
+            let location: NSPoint = msg_send![sender, draggingLocation];
+            let position = payload.transform_mouse_point(&location);
             let count: usize = msg_send![urls, count];
             let mut d = native_display().lock().unwrap();
             d.dropped_files = Default::default();
+            d.dropped_files.position = Some(position);
 
             for i in 0..count {
                 let url: ObjcId = msg_send![urls, objectAtIndex: i];

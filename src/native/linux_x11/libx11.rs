@@ -966,6 +966,7 @@ crate::declare_module!(
     pub fn XSync(*mut Display, c_int) -> c_int,
     pub fn XSetErrorHandler(XErrorHandler) -> XErrorHandler,
     pub fn XGetWindowAttributes(*mut Display, Window, *mut XWindowAttributes) -> c_int,
+    pub fn XTranslateCoordinates(*mut Display, Window, Window, c_int, c_int, *mut c_int, *mut c_int, *mut Window) -> c_int,
     pub fn XMapWindow(*mut Display, Window) -> c_int,
     pub fn XLowerWindow(*mut Display, Window) -> c_int,
     pub fn XRaiseWindow(*mut Display, Window) -> c_int,

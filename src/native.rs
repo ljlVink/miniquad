@@ -7,6 +7,8 @@ use std::sync::mpsc;
 pub(crate) struct DroppedFiles {
     pub paths: Vec<std::path::PathBuf>,
     pub bytes: Vec<Vec<u8>>,
+    /// Where they were dropped, in physical pixels, where the platform says.
+    pub position: Option<(f32, f32)>,
 }
 pub(crate) struct NativeDisplayData {
     pub screen_width: i32,
@@ -86,6 +88,57 @@ pub(crate) enum Request {
     HideTextMenu,
     HapticFeedback(crate::HapticFeedback),
     SetOrientation(crate::ScreenOrientation),
+}
+
+/// The files a drop names: a `text/uri-list`, one `file://` URI or path
+/// per line.
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+pub(crate) fn uri_list_paths(text: &str) -> Vec<std::path::PathBuf> {
+    fn decode(text: &str) -> String {
+        let bytes = text.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut k = 0;
+        while k < bytes.len() {
+            let hex = |at: usize| bytes.get(at).and_then(|&b| (b as char).to_digit(16));
+            match (bytes[k], hex(k + 1), hex(k + 2)) {
+                (b'%', Some(high), Some(low)) => {
+                    out.push((high * 16 + low) as u8);
+                    k += 3;
+                }
+                (byte, ..) => {
+                    out.push(byte);
+                    k += 1;
+                }
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+    text.lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| match line.strip_prefix("file://") {
+            // `file:///path`, or `file://host/path` from the same host.
+            Some(rest) => rest.find('/').map(|slash| decode(&rest[slash..]).into()),
+            None if line.contains("://") => None,
+            None => Some(line.into()),
+        })
+        .collect()
+}
+
+/// Take in dropped files, skipping folders and files that cannot be read.
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+pub(crate) fn take_dropped_files(paths: Vec<std::path::PathBuf>, position: Option<(f32, f32)>) {
+    let mut d = crate::native_display().lock().unwrap();
+    d.dropped_files = DroppedFiles {
+        position,
+        ..Default::default()
+    };
+    for path in paths {
+        if let Ok(bytes) = std::fs::read(&path) {
+            d.dropped_files.paths.push(path);
+            d.dropped_files.bytes.push(bytes);
+        }
+    }
 }
 
 pub trait Clipboard: Send + Sync {

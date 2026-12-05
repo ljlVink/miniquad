@@ -285,6 +285,7 @@ impl WaylandPayload {
         DATA_DEVICE_LISTENER.data_offer = data_device_handle_data_offer;
         DATA_DEVICE_LISTENER.enter = drag_n_drop::data_device_handle_enter;
         DATA_DEVICE_LISTENER.leave = drag_n_drop::data_device_handle_leave;
+        DATA_DEVICE_LISTENER.motion = drag_n_drop::data_device_handle_motion;
         DATA_DEVICE_LISTENER.drop = drag_n_drop::data_device_handle_drop;
         DATA_DEVICE_LISTENER.selection = clipboard::data_device_handle_selection;
         (self.client.wl_proxy_add_listener)(
@@ -713,7 +714,8 @@ enum WaylandEvent {
     PointerButton(MouseButton, bool, InputPosition),
     PointerAxis(f32, f32),
     Touch(crate::TouchPhase, u64, InputPosition, f64),
-    FilesDropped(String),
+    /// The dropped files' URI list, and where, in logical pixels.
+    FilesDropped(String, (f32, f32)),
     Resize(f32, f32),
     WindowMinimized,
     WindowRestored,
@@ -1717,18 +1719,12 @@ where
                     WaylandEvent::ImeCommit(text) => {
                         event_handler.on_ime_commit(text.as_deref());
                     }
-                    WaylandEvent::FilesDropped(filenames) => {
-                        let mut d = crate::native_display().try_lock().unwrap();
-                        d.dropped_files = Default::default();
-                        for filename in filenames.lines() {
-                            let path = std::path::PathBuf::from(filename);
-                            if let Ok(bytes) = std::fs::read(&path) {
-                                d.dropped_files.paths.push(path);
-                                d.dropped_files.bytes.push(bytes);
-                            }
-                        }
-                        // drop d since files_dropped_event is likely to need access to it
-                        drop(d);
+                    WaylandEvent::FilesDropped(filenames, (x, y)) => {
+                        let scale = crate::native_display().lock().unwrap().dpi_scale;
+                        crate::native::take_dropped_files(
+                            crate::native::uri_list_paths(&filenames),
+                            Some((x * scale, y * scale)),
+                        );
                         event_handler.files_dropped_event();
                     }
                 }
